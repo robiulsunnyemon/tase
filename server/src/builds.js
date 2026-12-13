@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { packageNameFor, shopConfig } from "./shop-store.js";
-import { deleteBuild, objectKey, r2Config, signedBuildUrl, uploadBuild } from "./storage.js";
+import { deleteBuild, getJson, objectKey, putJson, r2Config, signedBuildUrl, uploadBuild } from "./storage.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const mobileDir = path.resolve(root, "../mobile");
@@ -148,8 +148,14 @@ function filesOnDisk(domain, saved) {
   return files;
 }
 
+function remoteStatusKey(domain) {
+  return `shops/${safeKey(domain)}/status.json`;
+}
+
 function present(domain, saved, origin) {
-  const history = readHistory(domain).map(historyItem);
+  const diskHistory = readHistory(domain);
+  const historySource = diskHistory.length ? diskHistory : saved?.history;
+  const history = (Array.isArray(historySource) ? historySource : []).map(historyItem);
   const fallbackPackage = packageNameFor(domain);
   const files = filesOnDisk(domain, saved);
   return {
@@ -172,7 +178,11 @@ function present(domain, saved, origin) {
   };
 }
 
-export function buildStatus(domain, origin) {
+export async function buildStatus(domain, origin) {
+  if (process.env.VERCEL) {
+    const saved = await getJson(remoteStatusKey(domain));
+    return present(domain, saved, origin);
+  }
   const saved = readStatus(domain);
   if (saved?.status === "building" && (!active || active.domain !== domain)) {
     saved.status = "failed";
@@ -278,6 +288,18 @@ export async function prepareStorage(domain) {
 }
 
 export async function beginDownload(domain, kind, filename) {
+  if (process.env.VERCEL) {
+    const key = remoteStatusKey(domain);
+    const saved = await getJson(key);
+    const file = (saved?.files || []).find((item) => item.kind === kind);
+    if (!file?.key) return null;
+    if (!file.releaseAfter) {
+      file.releaseAfter = new Date(Date.now() + 20 * 60 * 1000).toISOString();
+      saved.updatedAt = new Date().toISOString();
+      await putJson(key, saved);
+    }
+    return { url: await signedBuildUrl(file.key, filename || fileName(kind)) };
+  }
   await prepareStorage(domain);
   const saved = readStatus(domain);
   const file = (saved?.files || []).find((item) => item.kind === kind);
@@ -313,12 +335,86 @@ export async function sweepReleases() {
   }
 }
 
-export function startBuild(domain, input = {}, origin = "") {
-  if (process.env.VERCEL) {
-    const error = new Error("The Android build stays on the computer that has Flutter. This server only serves the shop.");
+async function queueGithubBuild(domain, input, origin) {
+  const shop = shopConfig(domain);
+  if (!shop.domain || !shop.token || shop.redacted) {
+    const error = new Error("Connect the shop before building its app.");
     error.status = 400;
     throw error;
   }
+  const key = remoteStatusKey(domain);
+  const current = await getJson(key);
+  if (current?.status === "building") {
+    const error = new Error("This shop app is already building.");
+    error.status = 409;
+    throw error;
+  }
+  const token = process.env.GITHUB_BUILD_TOKEN || "";
+  if (!token) {
+    const error = new Error("Add GITHUB_BUILD_TOKEN on Vercel. Tase uses it to start the build on GitHub.");
+    error.status = 400;
+    throw error;
+  }
+  const format = normalizeFormat(input.format);
+  const packageName = normalizePackageName(input.packageName, packageNameFor(shop.domain));
+  const id = Date.now().toString(36);
+  const status = {
+    id,
+    status: "building",
+    packageName,
+    format,
+    apiBase: origin || "",
+    error: "",
+    startedAt: new Date().toISOString(),
+    finishedAt: "",
+    progress: 5,
+    step: "Queued on GitHub",
+    log: "",
+    files: [],
+    history: Array.isArray(current?.history) ? current.history : [],
+    updatedAt: new Date().toISOString(),
+  };
+  await putJson(key, status);
+  const repo = process.env.GITHUB_REPOSITORY || "robiulsunnyemon/tase";
+  const appLabel = String(shop.name || "Tase").replace(/[\r\n]/g, " ").trim().slice(0, 30) || "Tase";
+  const response = await fetch(
+    `https://api.github.com/repos/${repo}/actions/workflows/build-android.yml/dispatches`,
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "tase",
+      },
+      body: JSON.stringify({
+        ref: "main",
+        inputs: {
+          domain: shop.domain,
+          packageName,
+          format,
+          buildId: id,
+          apiBase: origin || "",
+          appLabel,
+        },
+      }),
+    },
+  );
+  if (!response.ok) {
+    status.status = "failed";
+    status.error = "GitHub did not start the build.";
+    status.finishedAt = new Date().toISOString();
+    status.updatedAt = status.finishedAt;
+    await putJson(key, status);
+    const error = new Error("GitHub did not start the build.");
+    error.status = 502;
+    throw error;
+  }
+  return present(domain, status, origin);
+}
+
+export async function startBuild(domain, input = {}, origin = "") {
+  if (process.env.VERCEL) return queueGithubBuild(domain, input, origin);
   const shop = shopConfig(domain);
   if (!shop.domain || !shop.token || shop.redacted) {
     const error = new Error("Connect the shop before building its app.");

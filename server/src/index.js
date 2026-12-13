@@ -303,16 +303,16 @@ app.get("/api/admin/builds", requireAdmin, async (req, res) => {
   try {
     const domain = adminDomain(req);
     await prepareStorage(domain);
-    res.json(buildStatus(domain, requestOrigin(req)));
+    res.json(await buildStatus(domain, requestOrigin(req)));
   } catch (error) {
     res.status(error.status || 500).json({ error: error.message });
   }
 });
 
-app.post("/api/admin/builds", requireAdmin, (req, res) => {
+app.post("/api/admin/builds", requireAdmin, async (req, res) => {
   try {
     const body = req.body || {};
-    res.status(202).json(startBuild(adminDomain(req), body, requestOrigin(req)));
+    res.status(202).json(await startBuild(adminDomain(req), body, requestOrigin(req)));
   } catch (error) {
     res.status(error.status || 500).json({
       error: error.message,
