@@ -1,0 +1,12 @@
+node_modules
+.env
+server/data
+mobile/android/tase.properties
+mobile/android/key.properties
+mobile/android/app/upload-keystore.jks
+admin/.git
+mobile/.dart_tool
+mobile/build
+mobile/.flutter-plugins-dependencies
+*.iml
+.idea

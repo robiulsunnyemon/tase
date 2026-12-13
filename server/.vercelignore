@@ -1,0 +1,6 @@
+.env
+data
+node_modules
+src/r2-check.js
+src/r2-move.js
+src/vercel-setup.js
