@@ -1,0 +1,6 @@
+admin
+mobile
+server/.env
+server/data
+server/node_modules
+server/.vercel

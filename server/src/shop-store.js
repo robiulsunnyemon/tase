@@ -180,8 +180,20 @@ export function generatePassword() {
   return password;
 }
 
-function privacyUrlFor(domain) {
-  const base = String(process.env.PUBLIC_API_BASE || "http://localhost:8787").replace(/\/$/, "");
+export function requestOrigin(req) {
+  const host = String(req.get("x-forwarded-host") || req.get("host") || "")
+    .split(",")[0]
+    .trim();
+  if (!host) return "";
+  const proto = String(req.get("x-forwarded-proto") || req.protocol || "https")
+    .split(",")[0]
+    .trim();
+  return `${proto}://${host}`.replace(/\/$/, "");
+}
+
+function privacyUrlFor(domain, origin) {
+  const base = String(origin || "").replace(/\/$/, "");
+  if (!base) return "";
   if (!domain) return `${base}/privacy`;
   return `${base}/privacy?shop=${encodeURIComponent(domain)}`;
 }
@@ -198,7 +210,7 @@ export function passwordMatches(shop, attempt) {
   return crypto.timingSafeEqual(left, right);
 }
 
-export function publicSettings(domain) {
+export function publicSettings(domain, origin) {
   const shop = shopConfig(domain);
   return {
     name: shop.name,
@@ -206,7 +218,7 @@ export function publicSettings(domain) {
     logoUrl: shop.logoUrl,
     font: shopFont(shop.font),
     contactEmail: shop.contactEmail || "",
-    privacyUrl: privacyUrlFor(shop.domain),
+    privacyUrl: privacyUrlFor(shop.domain, origin),
     access: shop.access,
     plan: shop.subscriptionActive ? "open" : "free",
     configured: Boolean(shop.domain && shop.token && !shop.redacted),
@@ -225,16 +237,16 @@ async function storedShop(shop) {
   return next;
 }
 
-export async function adminSettings(domain) {
+export async function adminSettings(domain, origin) {
   const shop = await storedShop(shopConfig(domain));
   return {
-    ...publicSettings(domain),
+    ...publicSettings(domain, origin),
     password: shop.password || "",
     passwordDisabled: Boolean(shop.passwordDisabled),
   };
 }
 
-export async function updateSettings(input, domain) {
+export async function updateSettings(input, domain, origin) {
   const key = normalizeDomain(domain || input.domain);
   if (!key) {
     const error = new Error("Shop domain is required.");
@@ -317,7 +329,7 @@ export async function updateSettings(input, domain) {
   next.redacted = false;
   next.packageName = packageNameFor(key);
   await persistShop(next);
-  return adminSettings(key);
+  return adminSettings(key, origin);
 }
 
 export async function eraseShop(domain) {

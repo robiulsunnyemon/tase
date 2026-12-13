@@ -10,6 +10,7 @@ import {
   passwordMatches,
   passwordRequired,
   publicSettings,
+  requestOrigin,
   hydrateShop,
   publishLocalShops,
   shopConfig,
@@ -152,6 +153,7 @@ const cartFields = `
 `;
 
 const app = express();
+app.set("trust proxy", 1);
 app.use(cors());
 app.use(express.json());
 app.use(async (req, res, next) => {
@@ -172,7 +174,7 @@ app.get("/health", (_req, res) => {
 });
 
 app.get("/api/mobile/v1/bootstrap", (req, res) => {
-  const settings = publicSettings(requestedShop(req));
+  const settings = publicSettings(requestedShop(req), requestOrigin(req));
   res.json({
     name: settings.name,
     primaryColor: settings.primaryColor,
@@ -264,7 +266,7 @@ app.get("/privacy", (req, res) => {
 });
 
 app.get("/guide", (req, res) => {
-  res.type("html").send(guidePage(publicSettings(requestedShop(req))));
+  res.type("html").send(guidePage(publicSettings(requestedShop(req), requestOrigin(req))));
 });
 
 function adminDomain(req) {
@@ -279,7 +281,7 @@ function adminDomain(req) {
 
 app.get("/api/admin/settings", requireAdmin, async (req, res) => {
   try {
-    res.json(await adminSettings(adminDomain(req)));
+    res.json(await adminSettings(adminDomain(req), requestOrigin(req)));
   } catch (error) {
     res.status(error.status || 500).json({ error: error.message });
   }
@@ -288,7 +290,7 @@ app.get("/api/admin/settings", requireAdmin, async (req, res) => {
 app.put("/api/admin/settings", requireAdmin, async (req, res) => {
   try {
     const domain = adminDomain(req);
-    res.json(await updateSettings(req.body || {}, domain));
+    res.json(await updateSettings(req.body || {}, domain, requestOrigin(req)));
   } catch (error) {
     res.status(error.status || 500).json({
       error: error.message,
@@ -301,7 +303,7 @@ app.get("/api/admin/builds", requireAdmin, async (req, res) => {
   try {
     const domain = adminDomain(req);
     await prepareStorage(domain);
-    res.json(buildStatus(domain));
+    res.json(buildStatus(domain, requestOrigin(req)));
   } catch (error) {
     res.status(error.status || 500).json({ error: error.message });
   }
@@ -310,7 +312,7 @@ app.get("/api/admin/builds", requireAdmin, async (req, res) => {
 app.post("/api/admin/builds", requireAdmin, (req, res) => {
   try {
     const body = req.body || {};
-    res.status(202).json(startBuild(adminDomain(req), body));
+    res.status(202).json(startBuild(adminDomain(req), body, requestOrigin(req)));
   } catch (error) {
     res.status(error.status || 500).json({
       error: error.message,

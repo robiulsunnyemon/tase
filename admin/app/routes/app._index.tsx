@@ -35,8 +35,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   return {
     settings,
     productCount,
-    privacyUrl: settings.privacyUrl || `${process.env.TASE_API_URL || "http://localhost:8787"}/privacy`,
-    guideUrl: `${process.env.TASE_API_URL || "http://localhost:8787"}/guide`,
+    privacyUrl: settings.privacyUrl || "",
+    guideUrl: settings.privacyUrl ? settings.privacyUrl.replace(/\/privacy(?:\?.*)?$/, "/guide") : "",
   };
 };
 

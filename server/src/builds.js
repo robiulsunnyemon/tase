@@ -148,7 +148,7 @@ function filesOnDisk(domain, saved) {
   return files;
 }
 
-function present(domain, saved) {
+function present(domain, saved, origin) {
   const history = readHistory(domain).map(historyItem);
   const fallbackPackage = packageNameFor(domain);
   const files = filesOnDisk(domain, saved);
@@ -157,7 +157,7 @@ function present(domain, saved) {
     status: saved?.status || "idle",
     packageName: saved?.packageName || fallbackPackage,
     format: normalizeFormat(saved?.format),
-    apiBase: process.env.PUBLIC_API_BASE || "http://10.0.2.2:8787",
+    apiBase: origin || "",
     error: saved?.error || "",
     startedAt: saved?.startedAt || "",
     finishedAt: saved?.finishedAt || "",
@@ -172,7 +172,7 @@ function present(domain, saved) {
   };
 }
 
-export function buildStatus(domain) {
+export function buildStatus(domain, origin) {
   const saved = readStatus(domain);
   if (saved?.status === "building" && (!active || active.domain !== domain)) {
     saved.status = "failed";
@@ -182,7 +182,7 @@ export function buildStatus(domain) {
     writeStatus(domain, saved);
     remember(domain, saved);
   }
-  return present(domain, saved?.status === "building" && (!active || active.domain !== domain) ? readStatus(domain) : saved);
+  return present(domain, saved?.status === "building" && (!active || active.domain !== domain) ? readStatus(domain) : saved, origin);
 }
 
 function writeBuildProps(shop, packageName) {
@@ -313,7 +313,7 @@ export async function sweepReleases() {
   }
 }
 
-export function startBuild(domain, input = {}) {
+export function startBuild(domain, input = {}, origin = "") {
   if (process.env.VERCEL) {
     const error = new Error("The Android build stays on the computer that has Flutter. This server only serves the shop.");
     error.status = 400;
@@ -333,7 +333,7 @@ export function startBuild(domain, input = {}) {
 
   const format = normalizeFormat(input.format);
   const packageName = normalizePackageName(input.packageName, packageNameFor(shop.domain));
-  const apiBase = process.env.PUBLIC_API_BASE || "http://10.0.2.2:8787";
+  const apiBase = origin || "";
   const startedAt = new Date().toISOString();
   const id = Date.now().toString(36);
   const targets = format === "apk" ? ["apk"] : format === "both" ? ["appbundle", "apk"] : ["appbundle"];
@@ -463,5 +463,5 @@ export function startBuild(domain, input = {}) {
   writeBuildProps(shop, packageName);
   snapshot({ status: "building" });
   run(0);
-  return buildStatus(shop.domain);
+  return buildStatus(shop.domain, origin);
 }
